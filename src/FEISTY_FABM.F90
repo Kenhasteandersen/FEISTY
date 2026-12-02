@@ -83,6 +83,9 @@ module FEISTY_FABM
       !real(rk)                               :: mol_targetunit  ! mol to target unit conversion factor NIAZ: always the same when we couple through standard_variables, so we use a hardcoded conversion
       real(rk)                               :: gww_mmolc, gww_FISHn, gww_FISHp   ! gww to target C/N/P unit conversion factors
 
+      logical                                :: use_alkalinity   ! fish respiration (NH4 +1, PO4 -1) also changes alkalinity
+      real(rk)                               :: alk_scale        ! alkalinity units per mmol m-3 (1 for ERSEM, 1e-6 for PISCES mol/L)
+      type (type_state_variable_id)          :: id_alk
       logical                                :: internal_benthos !, nutrient_in_c, nutrient_in_n, nutrient_in_p           ! BGC has C/N/P elements for nutrient coupling
       logical                                :: resp_c, resp_n, resp_p, feces_c, feces_n, feces_p, carcass_c, carcass_n, carcass_p, bot_det_c, bot_det_n, bot_det_p, bot_det_s
       
@@ -188,6 +191,12 @@ contains
       self%carcass_n = index(self%carcass_elements, 'n') /= 0
       self%carcass_p = index(self%carcass_elements, 'p') /= 0
       
+      call self%get_parameter(self%use_alkalinity, 'use_alkalinity', '', 'respired N (as NH4) and P (as PO4) change alkalinity by +1 and -1 per mmol (ERSEM-style, requires an alkalinity variable)', default=.false.)
+      if (self%use_alkalinity) then
+         call self%get_parameter(self%alk_scale, 'alkalinity_scale', 'alkalinity unit/(mmol m-3)', 'factor converting mmol m-3 to the alkalinity variable unit (1e-6 for PISCES)', default=1.0_rk)
+         call self%register_state_dependency(self%id_alk, 'alkalinity', 'mmol m-3', 'total alkalinity')
+         self%id_alk%sms%link%target%source = source_do_column
+      end if
       call self%get_parameter(self%respiration_elements, 'respiration_elements', '', 'elemental composition of respiration e.g. "cnp"')
       self%resp_c = index(self%respiration_elements, 'c') /= 0
       self%resp_n = index(self%respiration_elements, 'n') /= 0
@@ -803,6 +812,10 @@ contains
              if (self%resp_p) then
                  _ADD_BOTTOM_FLUX_(self%id_nut_p, excess_p_det)
              endif
+             if (self%use_alkalinity) then
+                 if (self%resp_n) _ADD_BOTTOM_FLUX_(self%id_alk, self%alk_scale * excess_n_det)
+                 if (self%resp_p) _ADD_BOTTOM_FLUX_(self%id_alk, -self%alk_scale * excess_p_det)
+             endif
              
              ! no excess nutrients from fish predation, since internal benthos keep RF ratios
              excess_c_ben = 0.0_rk
@@ -897,6 +910,11 @@ contains
                _ADD_SOURCE_(self%id_flux_target(k), sum(flux(:,k) * w / w_int))
             end if
          end do
+         if (self%use_alkalinity) then
+            ! respired N (as NH4) raises alkalinity by 1 per mol, respired P (as PO4) lowers it by 1 per mol
+            if (self%resp_n) _ADD_SOURCE_(self%id_alk, self%alk_scale * sum(flux(:,flux_resp_n) * w / w_int))
+            if (self%resp_p) _ADD_SOURCE_(self%id_alk, -self%alk_scale * sum(flux(:,flux_resp_p) * w / w_int))
+         end if
       _DOWNWARD_LOOP_END_
    end subroutine do_column
 

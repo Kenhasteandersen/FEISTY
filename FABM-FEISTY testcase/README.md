@@ -211,6 +211,13 @@ For each element in each of these there is a target coupling, which takes a host
 | feces | `feces_c_target` | `feces_n_target` | `feces_p_target` |
 | carcasses | `carcasses_c_target` | `carcasses_n_target` | `carcasses_p_target` |
 
+| Parameter | Unit | Default | Description |
+|---|---|---|---|
+| `use_alkalinity` | - | `false` | Respired nitrogen (as ammonium) raises alkalinity by 1 per mol, respired phosphorus (as phosphate) lowers it by 1 per mol, as in ERSEM. Needs the coupling `alkalinity` |
+| `alkalinity_scale` | alkalinity unit per mmol m-3 | 1 | Converts mmol m-3 to the unit of the coupled alkalinity variable (read only with `use_alkalinity: true`; 1e-6 for PISCES, which uses mol L-1) |
+
+With `use_alkalinity: true`, couple `alkalinity` to the host's alkalinity state variable, e.g. `O3/TA` for ERSEM or `carbonate/Alkalini` for PISCES. This is a direct coupling, so FABM does not convert units (hence `alkalinity_scale`). Without it, the fish release ammonium and phosphate without the matching alkalinity change; in a shallow, closed column with high fish biomass this drains alkalinity over decades (at the 17 m Dogger Bank test site about 160 mmol m-2 yr-1, until pH fell to 5).
+
 Respiration is normally returned to the inorganic pools (DIC, ammonium, phosphate), feces and carcasses to a POM pool. The target model is resolved through the standard variables `total_carbon`, `total_nitrogen` and `total_phosphorus`. Each flux is added to the target model's pool in the water column using the fish vertical distribution. The flux diagnostics are named `<flux>_fish_<fft_short_name>_size<k>` (`mmol m-2 s-1`).
 
 ### 3.8 Units, and when FABM converts them
