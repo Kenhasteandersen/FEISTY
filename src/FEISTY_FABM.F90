@@ -104,8 +104,8 @@ contains
       class (type_feisty_fabm), intent(inout), target :: self
       integer,                          intent(in)            :: configunit
       
-      real(rk)           :: szprod, lzprod, bprodin, dfbot, depth, Tp, Tb, bent_ini
-      real(rk)           :: dfpho, Tm, etamature, visual, Fmax, etaF!, ssigma, tau, shelfdepth
+      real(rk)           :: szprod, lzprod, bprodin, dfbot, bent_ini
+      real(rk)           :: dfpho, etamature, visual!, ssigma, tau, shelfdepth
       real(rk)           :: Fmax_i, etaF_i   ! per functional type fishing parameters
       integer            :: nStages
       integer            :: i,j,k, n_names
@@ -156,19 +156,12 @@ contains
       !call self%get_parameter(lzprod, 'lzprod', 'g m-2 yr-1', 'large mesozooplankton production', default=100._rk)  
       !call self%get_parameter(bprodin, 'bprodin', 'g m-2 yr-1', 'benthos production', default=5._rk)  
       !call self%get_parameter(dfbot, 'dfbot', 'g m-2 yr-1', 'detrital flux reaching the bottom', default=-1._rk)  
-      call self%get_parameter(depth, 'depth', 'm', 'water column depth', default=100._rk)  
-      call self%get_parameter(Tp, 'Tp', 'Celsius', 'pelagic layer averaged temperature', default=10._rk)  
-      call self%get_parameter(Tb, 'Tb', 'Celsius', 'bottom layer depth temperature (500m - up to 1500m)', default=8._rk) 
-      
       !call self%get_parameter(dfpho, 'dfpho', 'g m-2 yr-1', 'detrital flux out of the photic zone', default=-1._rk)
       call self%get_parameter(nStages, 'nStages', '-', 'size number of large fish functional types', default=9)
-      call self%get_parameter(Tm, 'Tm', 'Celsius', 'mid-water temperature', default=Tb)
       call self%get_parameter(self%photic_depth, 'photic_depth', 'm', 'photic zone depth', default=100._rk)
       call self%get_parameter(etamature, 'etamature', '-', 'the coefficient determines the fish size with a 50% maturity level', default=0.25_rk)
       call self%get_parameter(self%shelfdepth, 'shelfdepth', 'm', 'continental shelf depth', default=250._rk)
       call self%get_parameter(visual, 'visual', '-', 'the coefficient determines the visual ability of fish', default=1.5_rk) ! 1.5:visual predator or 1:non-visual predator. Be careful to use other values.
-      call self%get_parameter(Fmax, 'Fmax', 'yr-1', 'Maximum fishing mortality', default=0._rk)
-      call self%get_parameter(etaF, 'etaF', '-', 'the coefficient determines the fish size with 50% fishing selectivity', default=0.05_rk)
       call self%get_parameter(ssigma, 'ssigma', '-', 'width of initial vertical distribution', default=10._rk)
       call self%get_parameter(tau, 'tau', '-', 'increase in width', default=10._rk)
       
@@ -225,7 +218,12 @@ contains
       
       ! Resource forcing is unused in coupled mode; fixed values keep setupVertical2 on a defined branch
       szprod = 100._rk; lzprod = 100._rk; bprodin = 5._rk; dfbot = -1._rk; dfpho = -1._rk
-      call setupVertical2(szprod,lzprod,bprodin,dfbot,dfpho,nStages,Tp,Tm,Tb,depth,self%photic_depth,etamature,self%shelfdepth,visual,Fmax,etaF)
+      ! setupVertical2 builds the size grid and the groups. Its depth- and temperature-dependent output (theta, dvm and the
+      ! temperature effect) is recomputed every time step in do_bottom from the host's bottom depth and temperatures, and
+      ! fishing is set per functional type below, so placeholders are passed for the temperatures (10 C: no temperature
+      ! effect), the fishing parameters and the depth (max_depth, the same set-up the look-up table build ends with).
+      call setupVertical2(szprod,lzprod,bprodin,dfbot,dfpho,nStages,10._rk,10._rk,10._rk,self%max_depth,self%photic_depth, &
+                          etamature,self%shelfdepth,visual,0._rk,0.05_rk)
       !      
       
       !end select     
@@ -471,7 +469,7 @@ contains
       allocate(self%size_numstr(nGrid-nResources))
 
       ! Prepare pre-computed matrices for depth-dependent fish vertical distribution and predation preference (MUST be done before creating child models)
-      call initialize_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, Tp, Tm, Tb, etamature, visual, Fmax, etaF)  ! Read from file or compute theta/vertical distribution matrices
+      call initialize_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, etamature, visual)  ! Read from file or compute theta/vertical distribution matrices
 
       !assign fish background mortality to FEISTY
       !mort0(idxF:nGrid) = self%bgmort/seconds_per_year !NIAZ change to scale factor at parameter registration
@@ -485,14 +483,14 @@ contains
          !call self%get_parameter(fft_long_name,  'fft_long_name'//trim(i_str),  units='', long_name='fish functional type long name',  default="fish_functional_type_"//trim(i_str)) !NIAZ: not used
          ! read functional type shortnames from yaml
          call self%get_parameter(fft_short_name, 'fft_short_name_'//trim(i_str), units='', long_name='fish functional type short name', default="fft_"//trim(i_str))
-         ! per functional type fishing; defaults to the global Fmax/etaF. Must come after initialize_theta_matrices,
-         ! since setupVertical2 (called there) resets fishing mortality of all groups to the global values.
+         ! per functional type fishing. Must come after initialize_theta_matrices,
+         ! since setupVertical2 (called there) resets fishing mortality of all groups.
          call self%get_parameter(self%Fsource(i), 'Fsource_'//trim(i_str), '', 'source of fishing mortality for '//trim(fft_short_name)// &
-              ' (0: Fmax parameter, 1: external maximum fishing mortality F_'//trim(fft_short_name)//' with FEISTY selectivity)', default=0)
-         call self%get_parameter(etaF_i, 'etaF_'//trim(i_str), '-', 'fraction of maximum size with 50% fishing selectivity for '//trim(fft_short_name), default=etaF)
+              ' (0: Fmax_'//trim(i_str)//' parameter, 1: external maximum fishing mortality F_'//trim(fft_short_name)//' with FEISTY selectivity)', default=0)
+         call self%get_parameter(etaF_i, 'etaF_'//trim(i_str), '-', 'fraction of maximum size with 50% fishing selectivity for '//trim(fft_short_name), default=0.05_rk)
          select case (self%Fsource(i))
          case (0)
-            call self%get_parameter(Fmax_i, 'Fmax_'//trim(i_str), 'yr-1', 'maximum fishing mortality of '//trim(fft_short_name), default=Fmax)
+            call self%get_parameter(Fmax_i, 'Fmax_'//trim(i_str), 'yr-1', 'maximum fishing mortality of '//trim(fft_short_name), default=0._rk)
             call setFishing(Fmax_i, etaF_i, [i])
          case (1)
             ! store the selectivity curve only (Fmax = 1); do_bottom scales it by F_<fft> every time step
@@ -918,11 +916,11 @@ contains
       _DOWNWARD_LOOP_END_
    end subroutine do_column
 
-   subroutine initialize_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, Tp, Tm, Tb, etamature, visual, Fmax, etaF)
+   subroutine initialize_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, etamature, visual)
       class (type_feisty_fabm), intent(inout) :: self
       real(rk), intent(in) :: szprod, lzprod, bprodin, dfbot, dfpho
       integer, intent(in)  :: nStages
-      real(rk), intent(in) :: Tp, Tm, Tb, etamature, visual, Fmax, etaF
+      real(rk), intent(in) :: etamature, visual
       logical :: file_exists
       integer :: dims(3)
 
@@ -950,7 +948,7 @@ contains
 
       if (.not. file_exists) then
 
-         call build_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, Tp, Tm, Tb, etamature, visual, Fmax, etaF)
+         call build_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, etamature, visual)
       end if
 
       print *, "Matrices (theta, vertical_distribution) ready for computation."
@@ -1000,11 +998,11 @@ contains
       !end do
    end subroutine allocate_vertical_arrays
 
-   subroutine build_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, Tp, Tm, Tb, etamature, visual, Fmax, etaF)
+   subroutine build_theta_matrices(self, szprod, lzprod, bprodin, dfbot, dfpho, nStages, etamature, visual)
       class (type_feisty_fabm), intent(inout) :: self
       real(rk), intent(in) :: szprod, lzprod, bprodin, dfbot, dfpho
       integer, intent(in)  :: nStages
-      real(rk), intent(in) :: Tp, Tm, Tb, etamature, visual, Fmax, etaF
+      real(rk), intent(in) :: etamature, visual
       real(rk) :: depth_local, photic_depth_local
       integer  :: i_depth
 
@@ -1013,7 +1011,9 @@ contains
          depth_local = self%depth_array(i_depth)
          photic_depth_local = min(depth_local, self%photic_depth)
          
-         call setupVertical2(szprod,lzprod,bprodin,dfbot,dfpho,nStages,Tp,Tm,Tb,depth_local,photic_depth_local,etamature,self%shelfdepth,visual,Fmax,etaF)
+         ! only theta and the vertical distributions are kept; temperatures and fishing are placeholders (see initialize)
+         call setupVertical2(szprod,lzprod,bprodin,dfbot,dfpho,nStages,10._rk,10._rk,10._rk,depth_local,photic_depth_local, &
+                             etamature,self%shelfdepth,visual,0._rk,0.05_rk)
          
          self%theta_matrix(:,:,i_depth)=theta
          call update_vertical_distribution_centers(self, i_depth)

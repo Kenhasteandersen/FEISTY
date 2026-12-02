@@ -87,8 +87,6 @@ Parameters without a default are required.
 | `mMin` | g | 0.001 | Minimum fish mass (boundary of the grid) |
 | `etamature` | - | 0.25 | Determines the size with 50% maturity |
 | `visual` | - | 1.5 | Visual ability (1.5 visual, 1 non-visual predator) |
-| `Fmax` | yr-1 | 0 | Maximum fishing mortality; default for every `Fmax_<i>` (section 3.4) |
-| `etaF` | - | 0.05 | Determines the size with 50% fishing selectivity; default for every `etaF_<i>` (section 3.4) |
 | `nStages` | - | 9 | Number of size classes of the large functional types |
 | `b_ini` | g m-2 | 1e-5 | Initial biomass of each fish size class |
 
@@ -98,18 +96,14 @@ FEISTY pre-computes vertical distributions and predator-prey preferences (`n_dep
 
 | Parameter | Units | Default | Description |
 |---|---|---|---|
-| `depth` | m | 100 | Water column depth used to set up the model |
 | `max_depth` | m | 5000 | Maximum depth of the model domain (look-up tables) |
 | `n_depth` | - | 50 | Number of depth levels in the look-up tables |
 | `photic_depth` | m | 100 | Photic zone depth (limited to the local bottom depth) |
 | `shelfdepth` | m | 250 | Continental shelf depth (no vertical migration at or above it) |
-| `Tp` | Celsius | 10 | Pelagic layer averaged temperature (used for set-up) |
-| `Tb` | Celsius | 8 | Bottom temperature (500-1500 m) (used for set-up) |
-| `Tm` | Celsius | `Tb` | Mid-water temperature (used for set-up) |
 | `ssigma` | - | 10 | Width of initial vertical distribution |
 | `tau` | - | 10 | Increase in width |
 
-At run time the temperatures come from the host's temperature field; `Tp`, `Tb` and `Tm` only affect the tables.
+At run time the temperatures come from the host's temperature field (mean of the top 100 m, mean of 500-1500 m, and the bottom cell), and the closest table is picked from the host's bottom depth.
 
 ### 3.3 Stoichiometry
 
@@ -130,8 +124,8 @@ Fishing is set per functional type, as in R `setFishing(p, Fmax, etaF, groupidx)
 | Parameter | Unit | Default | Description |
 |---|---|---|---|
 | `Fsource_<i>` | - | 0 | Where the maximum fishing mortality of type `i` comes from: 0 = parameter `Fmax_<i>`, 1 = external input `F_<fft_short_name>` |
-| `Fmax_<i>` | yr-1 | `Fmax` | Maximum fishing mortality of functional type `i` (read only with `Fsource_<i>: 0`) |
-| `etaF_<i>` | - | `etaF` | Fraction of the maximum size of type `i` with 50% fishing selectivity |
+| `Fmax_<i>` | yr-1 | 0 | Maximum fishing mortality of functional type `i` (read only with `Fsource_<i>: 0`) |
+| `etaF_<i>` | - | 0.05 | Fraction of the maximum size of type `i` with 50% fishing selectivity |
 
 The fishing mortality of size class `m` is `F / (1 + (m / (etaF_<i> * m_max))^-3)`, the trawl selectivity of the FEISTY library (`setFishing` in `src/setup.F90`), where `F` is `Fmax_<i>` or the external input. The test cases set all `Fsource_<i>` and `Fmax_<i>` to 0 (no fishing). With `Fsource_<i>: 1`, remove `Fmax_<i>` from the YAML, since FABM rejects parameters that are not read.
 
